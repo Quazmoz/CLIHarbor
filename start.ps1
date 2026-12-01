@@ -1,6 +1,5 @@
 # Launch the full CLIHarbor app from a source checkout on Windows.
-# Checks pinned toolchain versions, then delegates the build (frontend + embed +
-# Go) and safe, PID-owned launch to tools/dev-restart.ps1.
+# Check toolchain availability/versions, then delegate to the safe restart helper.
 #   .\start.ps1          build and (re)start
 #   .\start.ps1 -Pull    fast-forward from upstream, then restart
 #   .\start.ps1 -Stop    stop the helper-owned instance
@@ -9,21 +8,61 @@ param(
     [switch]$Stop
 )
 $ErrorActionPreference = 'Stop'
-
-if (-not $Stop) {
-    $wantGo = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.go-version') -Raw).Trim()
-    $wantNode = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.node-version') -Raw).Trim().TrimStart('v')
-    foreach ($tool in 'go', 'node', 'npm') {
-        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-            throw "$tool was not found on PATH. Install Go $wantGo and Node $wantNode (npm >=11.6.0 <12); see README.md."
-        }
-    }
-    # Version drift is a warning: Go toolchain selection (GOTOOLCHAIN) may still resolve it.
-    $haveGo = ((& go env GOVERSION) -replace '^go', '').Trim()
-    if ($haveGo -ne $wantGo) { Write-Warning "Go $haveGo found; repository pins $wantGo." }
-    $haveNode = ((& node --version) -replace '^v', '').Trim()
-    if ($haveNode -ne $wantNode) { Write-Warning "Node $haveNode found; repository pins $wantNode." }
-}
+if ($Pull -and $Stop) { throw 'Choose either -Pull or -Stop.' }
 
 $helper = Join-Path $PSScriptRoot 'tools\dev-restart.ps1'
-if ($Pull) { & $helper -Pull } elseif ($Stop) { & $helper -Stop } else { & $helper }
+if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+    throw 'CLIHarbor restart helper is missing. Run start.ps1 from a complete source checkout.'
+}
+
+function Get-ToolVersion([string]$Name, [string[]]$Arguments) {
+    # Match the task runner's native commands, not PowerShell aliases or npm.ps1.
+    $command = Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -eq $command) {
+        throw "$Name was not found on PATH. Install the approved Go $wantGo and Node $wantNode (npm >=11.6.0 <12); see README.md."
+    }
+
+    # PowerShell 7 can otherwise turn a native nonzero exit into a terminating
+    # error before we can report the failing probe. This setting is local.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = @(& $command.Source @Arguments)
+    $code = $global:LASTEXITCODE
+    if ($code -ne 0) {
+        throw "$Name version check failed (exit code $code). No restart attempted."
+    }
+    if ($output.Count -ne 1 -or [string]::IsNullOrWhiteSpace([string]$output[0])) {
+        throw "$Name returned no usable version. No restart attempted."
+    }
+    return ([string]$output[0]).Trim()
+}
+
+# Go toolchain selection depends on the current module. Resolve versions from
+# the checkout even when invoked by an absolute path from another directory.
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    if (-not $Stop) {
+        $wantGo = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.go-version') -Raw).Trim()
+        $wantNode = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.node-version') -Raw).Trim().TrimStart('v')
+        $haveGo = (Get-ToolVersion 'go' @('env', 'GOVERSION')) -replace '^go', ''
+        $haveNode = (Get-ToolVersion 'node' @('--version')) -replace '^v', ''
+        $haveNpm = Get-ToolVersion 'npm.cmd' @('--version')
+
+        # Version drift is advisory; the build remains authoritative.
+        if ($haveGo -ne $wantGo) { Write-Warning "Go $haveGo found; repository pins $wantGo." }
+        if ($haveNode -ne $wantNode) { Write-Warning "Node $haveNode found; repository pins $wantNode." }
+        $npmVersion = $null
+        if (-not [version]::TryParse($haveNpm, [ref]$npmVersion) -or
+            $npmVersion -lt [version]'11.6.0' -or $npmVersion -ge [version]'12.0.0') {
+            Write-Warning "npm $haveNpm found; repository requires >=11.6.0 <12."
+        }
+    }
+
+    # Stop must remain available without the build toolchain. Preserve the
+    # helper's pull/reexecution, ownership, readiness and failure behavior.
+    $global:LASTEXITCODE = 0
+    & $helper @PSBoundParameters
+    if ($global:LASTEXITCODE -ne 0) { exit $global:LASTEXITCODE }
+} finally {
+    Pop-Location
+}
