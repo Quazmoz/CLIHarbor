@@ -126,7 +126,7 @@ export function OperationActivity({ tasks, onOpen }: { tasks: Task[]; onOpen: (p
         event.currentTarget.querySelector('summary')?.focus();
       }
     }} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
     }}>
       <summary aria-label={'Operation activity, ' + label}>
         {(running.length > 0 || localWork.length > 0) && <span className="work-spinner" aria-hidden="true" />}

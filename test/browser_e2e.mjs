@@ -929,6 +929,14 @@ async function main() {
         'hasCLI: panel.innerText.includes("conjur"), hasStatus: panel.innerText.includes("Signed in"), hasTime: panel.querySelector("time") !== null };' +
       '})()');
       assert.deepEqual(sessionPanel, { fits: true, hasCLI: true, hasStatus: true, hasTime: true }, 'session panel must identify verified CLIs and fit at ' + width + 'px');
+      const statusPoint = await page.evaluate('(() => {' +
+        'document.querySelector(".cli-sessions:not(.operation-activity) summary").focus();' +
+        'const status = document.querySelector(".cli-session-label--signed-in"); status.scrollIntoView({ block: "center" });' +
+        'const bounds = status.getBoundingClientRect(); return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };' +
+      '})()');
+      await page.call('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...statusPoint });
+      await page.call('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...statusPoint });
+      assert.equal(await page.evaluate('document.querySelector(".cli-sessions:not(.operation-activity)").open'), true, 'clicking inert session status must not close or freeze the workspace at ' + width + 'px');
       await capture('cli-sessions-' + width);
       await page.evaluate('document.querySelector(".cli-sessions:not(.operation-activity) summary").focus()');
       await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

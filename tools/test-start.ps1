@@ -18,6 +18,7 @@ try {
     $start = Join-Path $root 'start.ps1'
     Set-Content -LiteralPath (Join-Path $root '.go-version') -Value '1.27.3'
     Set-Content -LiteralPath (Join-Path $root '.node-version') -Value '24.21.0'
+    Set-Content -LiteralPath (Join-Path $root 'go.mod') -Value 'module github.com/Quazmoz/CLIHarbor'
     $helper = Join-Path $helperDir 'dev-restart.ps1'
     Set-Content -LiteralPath $helper -Value @(
         'param([switch]$Pull, [switch]$Stop)'
@@ -65,6 +66,26 @@ try {
     Assert-Invocation 'True,False'
     Assert-Rejected 'Choose either -Pull or -Stop.' { & $start -Pull -Stop }
 
+    $hostExe = (Get-Process -Id $PID).Path
+    $quotedRoot = "'" + $root.Replace("'", "''") + "'"
+    $quotedStart = "'" + $start.Replace("'", "''") + "'"
+    $inlineCommand = 'Set-Location -LiteralPath ' + $quotedRoot +
+        '; & ([ScriptBlock]::Create((Get-Content -LiteralPath ' + $quotedStart + ' -Raw)))'
+    & $hostExe -NoProfile -NonInteractive -Command $inlineCommand
+    if ($LASTEXITCODE -ne 0) { throw 'Pasted launcher content failed from the checkout root.' }
+    Assert-Invocation 'False,False'
+    & $hostExe -NoProfile -NonInteractive -Command ($inlineCommand + ' -Stop')
+    if ($LASTEXITCODE -ne 0) { throw 'Pasted launcher content failed with -Stop.' }
+    Assert-Invocation 'False,True'
+
+    $quotedElsewhere = "'" + $elsewhere.Replace("'", "''") + "'"
+    $invalidInlineCommand = 'Set-Location -LiteralPath ' + $quotedElsewhere +
+        '; try { & ([ScriptBlock]::Create((Get-Content -LiteralPath ' + $quotedStart +
+        ' -Raw))); exit 0 } catch { if ($_.Exception.Message -like ''Cannot locate CLIHarbor*'') { exit 42 }; exit 99 }'
+    & $hostExe -NoProfile -NonInteractive -Command $invalidInlineCommand *> $null
+    if ($LASTEXITCODE -ne 42) { throw "Expected invalid pasted-launcher checkout rejection (42), got $LASTEXITCODE." }
+    if (Test-Path -LiteralPath $marker) { throw 'Invalid pasted-launcher checkout invoked helper.' }
+
     foreach ($name in $commands.Keys) {
         $env:CLIHARBOR_TEST_FAIL = $name
         $commandName = if ($name -eq 'npm.cmd') { $name } else { [IO.Path]::GetFileNameWithoutExtension($name) }
@@ -88,7 +109,7 @@ try {
     Remove-Item -LiteralPath $helper
     Assert-Rejected 'CLIHarbor restart helper is missing*' { & $start -Stop }
 
-    Write-Host 'PASS: start.ps1 working directory, flags, native probes, missing tools, stop, helper failure and missing helper.'
+    Write-Host 'PASS: start.ps1 file/inline working directory, flags, native probes, missing tools, stop, helper failure and missing helper.'
 } finally {
     $env:PATH = $initialPath
     $env:CLIHARBOR_TEST_FAIL = $initialFail

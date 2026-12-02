@@ -1280,7 +1280,7 @@ function WorkspaceApp() {
             event.currentTarget.querySelector('button')?.focus();
           }
         }} onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setOverflowOpen(false);
+          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOverflowOpen(false);
         }}>
           <button type="button" className="secondary-button topbar-overflow-toggle" aria-expanded={overflowOpen}
             aria-controls="topbar-secondary" onClick={() => setOverflowOpen((open) => !open)}>More</button>

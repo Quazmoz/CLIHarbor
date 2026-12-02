@@ -36,7 +36,7 @@ The read deadline includes complete success and error bodies, not just headers. 
 
 ### Development restart path regressions
 
-Run `.\tools\test-start.ps1` on Windows (Windows PowerShell or PowerShell 7) to verify the root `start.ps1` contract using disposable native command and helper fixtures. It covers an unrelated working directory, spaces/Unicode/ampersand paths, launch/pull/stop flags, conflicting flags, failed version probes, missing npm, stopping without a toolchain, helper exit-code propagation and missing helper. It neither builds nor launches CLIHarbor.
+Run `.\tools\test-start.ps1` on Windows (Windows PowerShell or PowerShell 7) to verify the root `start.ps1` contract using disposable native command and helper fixtures. It covers an unrelated working directory, spaces/Unicode/ampersand paths, pasted content from the checkout root (and rejection from another directory), launch/pull/stop flags, conflicting flags, failed version probes, missing npm, stopping without a toolchain, helper exit-code propagation and missing helper. It neither builds nor launches CLIHarbor.
 
 The same shell/PowerShell regression scripts exercise the root quick-launch files with disposable helpers, including success and failure exit codes, invocation from an unrelated working directory, and checkout paths containing spaces, Unicode and `&`. The Windows entry file is exercised through real CMD and Windows PowerShell; that check requires Windows. These stubs do not establish browser startup. Native acceptance must also double-click the relevant launcher with the pinned toolchains, confirm the full workspace opens from freshly embedded assets, then stop its helper-owned instance. No GitHub Actions dispatch is implicit.
 
@@ -47,6 +47,11 @@ embedding), without lint or tests. Task-runner regressions record the exact npm
 steps for both development and full builds and prove that failed compilation
 cannot publish stale assets. `web-build`, `build` and `check` retain all frontend
 checks; skipping tests for a restart does not waive commit or release gates.
+
+Header disclosure regressions cover internal focus, absent/non-element next
+focus targets, outside focus and Escape. The embedded Chrome harness uses native
+pointer events on verified session text at 1366/320 px to catch synchronous
+focus/closure hangs that synthetic clicks do not reproduce.
 
 ### Credential login consistency regressions
 

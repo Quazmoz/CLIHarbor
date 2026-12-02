@@ -38,6 +38,31 @@ function sessions() {
 
 afterEach(() => window.history.replaceState({}, '', '/'));
 
+test('header disclosures stay open when a pointer click leaves no next focus target', async () => {
+  const backend = boot();
+  await act(async () => { render(<App />); });
+  await screen.findByRole('heading', { name: 'Sign in' });
+  const more = screen.getByRole('button', { name: 'More' });
+  for (const label of [/Operation activity, /, /CLI sign-in status, /]) {
+    fireEvent.click(more);
+    const summary = screen.getByLabelText(label);
+    const details = summary.closest('details')!;
+    fireEvent.click(summary);
+    fireEvent.blur(summary, { relatedTarget: details.querySelector('button') });
+    expect(details).toHaveAttribute('open');
+    fireEvent.blur(summary, { relatedTarget: null });
+    expect(details).toHaveAttribute('open');
+    fireEvent.blur(summary, { relatedTarget: window });
+    expect(details).toHaveAttribute('open');
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.blur(summary, { relatedTarget: screen.getByRole('main') });
+    expect(details).not.toHaveAttribute('open');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+  }
+  expect(backend.calls('POST /api/v1/runs')).toHaveLength(0);
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
 test('Escape closes a nested header disclosure before closing More and restores each trigger', async () => {
   boot();
   await act(async () => { render(<App />); });

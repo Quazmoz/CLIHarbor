@@ -39,7 +39,7 @@ export function CliSessionStatus({ tools, checks, onOpenSignIn, tasks = [], onCh
         event.currentTarget.querySelector('summary')?.focus();
       }
     }} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
     }}>
       <summary aria-label={'CLI sign-in status, ' + signedIn.length + ' verified, ' + sessionLabel}
         title={signedIn.length > 0 ? 'Verified: ' + signedIn.map(({ tool }) => tool.toolId).join(', ') : 'View CLI sign-in status'}>

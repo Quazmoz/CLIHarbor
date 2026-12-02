@@ -10,7 +10,19 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Pull -and $Stop) { throw 'Choose either -Pull or -Stop.' }
 
-$helper = Join-Path $PSScriptRoot 'tools\dev-restart.ps1'
+$root = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($root)) {
+    $location = Get-Location
+    if ($location.Provider.Name -ne 'FileSystem') {
+        throw 'Cannot locate CLIHarbor: run .\start.ps1 from a source checkout.'
+    }
+    $root = $location.ProviderPath
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'go.mod') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $root 'tools\dev-restart.ps1') -PathType Leaf)) {
+        throw 'Cannot locate CLIHarbor: paste launcher content only from the checkout root, or invoke .\start.ps1 as a file.'
+    }
+}
+$helper = Join-Path $root 'tools\dev-restart.ps1'
 if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
     throw 'CLIHarbor restart helper is missing. Run start.ps1 from a complete source checkout.'
 }
@@ -39,11 +51,11 @@ function Get-ToolVersion([string]$Name, [string[]]$Arguments) {
 
 # Go toolchain selection depends on the current module. Resolve versions from
 # the checkout even when invoked by an absolute path from another directory.
-Push-Location -LiteralPath $PSScriptRoot
+Push-Location -LiteralPath $root
 try {
     if (-not $Stop) {
-        $wantGo = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.go-version') -Raw).Trim()
-        $wantNode = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '.node-version') -Raw).Trim().TrimStart('v')
+        $wantGo = (Get-Content -LiteralPath (Join-Path $root '.go-version') -Raw).Trim()
+        $wantNode = (Get-Content -LiteralPath (Join-Path $root '.node-version') -Raw).Trim().TrimStart('v')
         $haveGo = (Get-ToolVersion 'go' @('env', 'GOVERSION')) -replace '^go', ''
         $haveNode = (Get-ToolVersion 'node' @('--version')) -replace '^v', ''
         $haveNpm = Get-ToolVersion 'npm.cmd' @('--version')
