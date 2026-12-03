@@ -474,6 +474,10 @@ test('expired bulk approvals require a fresh review of only unstarted changes an
     await waitFor(() => expect(within(region).getAllByText(/^Verified/)).toHaveLength(2));
     expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')
       .map(([, request]) => request.values['variable-id'])).toEqual(['db/password', 'db/other']);
+    fireEvent.change(within(region).getByRole('combobox', { name: 'Bulk privilege' }), { target: { value: 'update' } });
+    const table = within(region).getByRole('table');
+    expect(within(table).getAllByText(/Grant read/)).toHaveLength(2);
+    expect(within(table).queryByText(/Grant update/)).not.toBeInTheDocument();
   } finally {
     clock.mockRestore();
   }

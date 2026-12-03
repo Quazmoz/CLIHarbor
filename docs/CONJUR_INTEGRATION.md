@@ -422,7 +422,11 @@ permission state; inspect Execution History and current access instead. There
 is no automatic rollback, retry, wildcard
 expansion, secret-value retrieval, or effective-access guarantee. Leaving the
 workspace or changing its target stops later steps; an already-started command
-may finish. Qualification still requires the normal local and real-tenant gates.
+may finish. While the batch is actively reviewing or applying, other Conjur
+tabs are disabled. After completion the Access tab preserves the last results
+with the reviewed role, privilege and action until a new batch is applied or
+the workspace target changes. Qualification still requires the normal local
+and real-tenant gates.
 
 While the reviewed `list-resources` CLI runs, the guided forms show a loading
 spinner and disabled dropdown placeholders. Successful inventory reads replace

@@ -36,7 +36,9 @@ interface Candidate {
 }
 interface Change extends Candidate { preview: RunPreview }
 interface Review { changes: Change[]; skipped: string[]; count: number; continuation: boolean }
-interface Result { variable: string; branch: string; state: string; runId?: string }
+interface Result {
+  variable: string; branch: string; role: string; privilege: Privilege; commandId: Command; state: string; runId?: string;
+}
 
 const localID = (fullID: string) => fullID.split(':').slice(2).join(':');
 
@@ -131,24 +133,24 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
   }
 
   async function previewCandidates(candidates: Candidate[]): Promise<Change[] | null> {
-      setStage('Preparing exact policy approvals…');
-      const changes: Change[] = [];
-      for (const candidate of candidates) {
-        if (!alive.current) return null;
-        const preview = await previewRun(csrfToken, { packId: PACK, commandId: candidate.commandId, values: candidate.values });
-        if (!alive.current) return null;
-        if (preview.packId !== PACK || preview.toolId !== TOOL || preview.commandId !== candidate.commandId ||
-            !preview.impact || preview.impact.target !== candidate.values['variable-id'] || preview.impact.scope !== 'single' ||
-            !preview.stdin || !matchingPlans([...changes.map((change) => change.preview), preview], account, endpoint) ||
-            changes.some((change) => change.preview.approval!.id === preview.approval!.id)) {
-          throw new Error('Conjur did not return distinct matching approvals for this batch.');
-        }
-        changes.push({ ...candidate, preview });
+    setStage('Preparing exact policy approvals…');
+    const changes: Change[] = [];
+    for (const candidate of candidates) {
+      if (!alive.current) return null;
+      const preview = await previewRun(csrfToken, { packId: PACK, commandId: candidate.commandId, values: candidate.values });
+      if (!alive.current) return null;
+      if (preview.packId !== PACK || preview.toolId !== TOOL || preview.commandId !== candidate.commandId ||
+          !preview.impact || preview.impact.target !== candidate.values['variable-id'] || preview.impact.scope !== 'single' ||
+          !preview.stdin || !matchingPlans([...changes.map((change) => change.preview), preview], account, endpoint) ||
+          changes.some((change) => change.preview.approval!.id === preview.approval!.id)) {
+        throw new Error('Conjur did not return distinct matching approvals for this batch.');
       }
-      if (changes.length && !approvalsFresh(changes.map((change) => change.preview))) {
-        throw new Error('Approvals expired or are too close to expiry. Review a smaller batch.');
-      }
-      return changes;
+      changes.push({ ...candidate, preview });
+    }
+    if (changes.length && !approvalsFresh(changes.map((change) => change.preview))) {
+      throw new Error('Approvals expired or are too close to expiry. Review a smaller batch.');
+    }
+    return changes;
   }
 
   async function prepare(event: FormEvent) {
@@ -221,8 +223,11 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
     setConfirmation('');
     setError('');
     setRemaining(null);
-    const plannedResults = [...batch.map(({ variable, branch }) => ({ variable, branch, state: 'Not started' })),
-      ...review.skipped.map((variable) => ({ variable, branch: '—', state: 'No matching change needed at review' }))];
+    const plannedResults: Result[] = [
+      ...batch.map(({ variable, branch, role, privilege, commandId }) => ({ variable, branch, role, privilege, commandId, state: 'Not started' })),
+      ...review.skipped.map((variable) => ({ variable, branch: '—', role: account + ':' + role, privilege,
+        commandId: command, state: 'No matching change needed at review' })),
+    ];
     setResults((previous) => review.continuation
       ? previous.map((item) => plannedResults.find((planned) => planned.variable === item.variable && planned.branch === item.branch) ?? item)
       : plannedResults);
@@ -395,9 +400,9 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
       {results.length > 0 && <section aria-label="Bulk permission results">
         <h4>Last batch results</h4>
         <div className="conjur-permissions-table" role="region" aria-label="Batch result table" tabIndex={0}>
-          <table><thead><tr><th scope="col">Variable</th><th scope="col">Policy</th><th scope="col">Outcome</th></tr></thead>
+          <table><thead><tr><th scope="col">Variable</th><th scope="col">Policy</th><th scope="col">Reviewed change</th><th scope="col">Outcome</th></tr></thead>
             <tbody>{results.map((item) => <tr key={item.variable + '\n' + item.branch}><td><code>{item.variable}</code></td>
-              <td><code>{item.branch}</code></td><td>{item.state}{item.runId && <> — Run <code>{item.runId}</code></>}</td></tr>)}</tbody>
+              <td><code>{item.branch}</code></td><td>{item.commandId === 'secret-permit' ? 'Grant' : 'Revoke'} {item.privilege} — <code>{item.role}</code></td><td>{item.state}{item.runId && <> — Run <code>{item.runId}</code></>}</td></tr>)}</tbody>
           </table>
         </div>
         {onOpenRuns && <button type="button" className="secondary-button" onClick={onOpenRuns}>Open Execution History</button>}

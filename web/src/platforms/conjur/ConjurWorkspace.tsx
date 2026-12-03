@@ -64,6 +64,8 @@ function Action({ title, detail, risk, available, onOpen }: {
 export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, onOpenFeature, onOpenDiagnostics, requestedTask, onTaskRequestHandled }: Props) {
   const { local } = useOperationActivity();
   const workspaceBusy = Object.values(local).some((work) => work.path === window.location.pathname && work.anchor?.startsWith('conjur-'));
+  const bulkBusy = Object.values(local).some((work) => work.path === window.location.pathname &&
+    work.anchor === 'conjur-bulk-permission-work-progress');
   const sequence = useRef(requestedTask?.sequence ?? 0);
   const [choice, setChoice] = useState(requestedTask?.commandId ?? '');
   const [createRequest, setCreateRequest] = useState<ConjurTaskRequest | null>(requestedTask && createCommands.includes(requestedTask.commandId) ? requestedTask : null);
@@ -150,6 +152,7 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
   const inventoryTasks = taskGroup(resourceInventory);
 
   const selectByKey = (event: KeyboardEvent) => {
+    if (bulkBusy) return;
     const index = tabs.findIndex((candidate) => candidate.id === tab);
     const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
       : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
@@ -217,7 +220,8 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
         {tabs.map((candidate) => (
           <button key={candidate.id} type="button" role="tab" id={'conjur-tab-' + candidate.id}
             aria-controls={'conjur-panel-' + candidate.id} aria-selected={tab === candidate.id}
-            tabIndex={tab === candidate.id ? 0 : -1} onClick={() => setTab(candidate.id)}>
+            tabIndex={tab === candidate.id ? 0 : -1} disabled={bulkBusy && tab !== candidate.id}
+            onClick={() => { if (!bulkBusy) setTab(candidate.id); }}>
             {candidate.label}
           </button>
         ))}
@@ -272,7 +276,7 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
               contextKey={discoveryKey + '/' + (target?.applianceUrl ?? '') + '/' + (target?.account ?? '')} onOpenRuns={onOpenRuns} />
           )}
           {csrfToken && <ConjurBulkPermissions
-            key={['bulk', discoveryKey, target?.account, target?.applianceUrl, ready, tab === 'access'].join('/')}
+            key={['bulk', discoveryKey, target?.account, target?.applianceUrl, ready].join('/')}
             tasks={platformTasks} csrfToken={csrfToken} account={ready ? target?.account : undefined}
             endpoint={ready ? target?.applianceUrl : undefined} onOpenRuns={onOpenRuns} />}
           {taskAction('secret-permit', 'change', 'Grant permission', 'Allow a host, group, layer, or user to read, execute, or update a secret variable.')}
