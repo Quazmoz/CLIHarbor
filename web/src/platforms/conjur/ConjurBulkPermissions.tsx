@@ -35,7 +35,7 @@ interface Candidate {
   values: Record<string, unknown>;
 }
 interface Change extends Candidate { preview: RunPreview }
-interface Review { changes: Change[]; skipped: string[]; count: number }
+interface Review { changes: Change[]; skipped: string[]; count: number; continuation: boolean }
 interface Result { variable: string; branch: string; state: string; runId?: string }
 
 const localID = (fullID: string) => fullID.split(':').slice(2).join(':');
@@ -61,6 +61,11 @@ export function bulkVariableIDs(input: string, account: string): string[] {
 function hasGrant(access: VariableAccess, account: string, change: Candidate): boolean {
   return access.permissions.some((grant) => grant.role === change.role &&
     grant.privilege === change.privilege && grant.policy === account + ':policy:' + change.branch);
+}
+
+function preconditionHolds(access: VariableAccess, account: string, change: Candidate): boolean {
+  const present = hasGrant(access, account, change);
+  return change.commandId === 'secret-permit' ? !present && localID(access.policy) === change.branch : present;
 }
 
 /** Grants go in the defining policy; revocations use every matching explicit grant's original policy. */
@@ -91,6 +96,7 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
   const [privilege, setPrivilege] = useState<Privilege>('read');
   const [command, setCommand] = useState<Command>('secret-permit');
   const [review, setReview] = useState<Review | null>(null);
+  const [remaining, setRemaining] = useState<Candidate[] | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [results, setResults] = useState<Result[]>([]);
   const [error, setError] = useState('');
@@ -121,7 +127,28 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
     validConjurID(account + ':' + role, account);
 
   function clearReview() {
-    setReview(null); setConfirmation(''); setError(''); setResults([]);
+    setReview(null); setConfirmation(''); setError(''); setRemaining(null);
+  }
+
+  async function previewCandidates(candidates: Candidate[]): Promise<Change[] | null> {
+      setStage('Preparing exact policy approvals…');
+      const changes: Change[] = [];
+      for (const candidate of candidates) {
+        if (!alive.current) return null;
+        const preview = await previewRun(csrfToken, { packId: PACK, commandId: candidate.commandId, values: candidate.values });
+        if (!alive.current) return null;
+        if (preview.packId !== PACK || preview.toolId !== TOOL || preview.commandId !== candidate.commandId ||
+            !preview.impact || preview.impact.target !== candidate.values['variable-id'] || preview.impact.scope !== 'single' ||
+            !preview.stdin || !matchingPlans([...changes.map((change) => change.preview), preview], account, endpoint) ||
+            changes.some((change) => change.preview.approval!.id === preview.approval!.id)) {
+          throw new Error('Conjur did not return distinct matching approvals for this batch.');
+        }
+        changes.push({ ...candidate, preview });
+      }
+      if (changes.length && !approvalsFresh(changes.map((change) => change.preview))) {
+        throw new Error('Approvals expired or are too close to expiry. Review a smaller batch.');
+      }
+      return changes;
   }
 
   async function prepare(event: FormEvent) {
@@ -144,27 +171,41 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
         candidates.push(...changes);
         if (candidates.length > LIMIT) throw new Error('The batch exceeds 10 explicit policy changes. Select fewer variables.');
       }
-      setStage('Preparing exact policy approvals…');
-      const changes: Change[] = [];
-      for (const candidate of candidates) {
-        if (!alive.current) return;
-        const preview = await previewRun(csrfToken, { packId: PACK, commandId: candidate.commandId, values: candidate.values });
-        if (!alive.current) return;
-        if (preview.packId !== PACK || preview.toolId !== TOOL || preview.commandId !== candidate.commandId ||
-            !preview.impact || preview.impact.target !== candidate.values['variable-id'] || preview.impact.scope !== 'single' ||
-            !preview.stdin || !matchingPlans([...changes.map((change) => change.preview), preview], account, endpoint) ||
-            changes.some((change) => change.preview.approval!.id === preview.approval!.id)) {
-          throw new Error('Conjur did not return distinct matching approvals for this batch.');
-        }
-        changes.push({ ...candidate, preview });
-      }
-      if (changes.length && !approvalsFresh(changes.map((change) => change.preview))) {
-        throw new Error('Approvals expired or are too close to expiry. Review a smaller batch.');
-      }
-      if (alive.current) setReview({ changes, skipped, count: ids.length });
+      const changes = await previewCandidates(candidates);
+      if (alive.current && changes) setReview({ changes, skipped, count: ids.length, continuation: false });
     } catch (caught) {
       if (alive.current) setError(caught instanceof Error && /^(Enter between|Use exact|A selected|The batch|Conjur did not return distinct|Approvals expired)/u.test(caught.message)
         ? caught.message : 'A variable or approval could not be verified. No permission changes were sent. Check Execution History.');
+    } finally {
+      busyRef.current = false;
+      if (alive.current) setStage('');
+    }
+  }
+
+  // Expiry is not a mutation failure. Re-review only the exact unstarted steps,
+  // never an unknown write or a newly discovered granting policy.
+  async function reviewRemaining() {
+    if (!remaining?.length || !available || !actionAvailable || busy || busyRef.current || !account) return;
+    busyRef.current = true;
+    setReview(null); setConfirmation(''); setError('');
+    setStage('Rechecking unstarted permission changes…');
+    try {
+      for (const change of remaining) {
+        if (!alive.current) return;
+        const before = await readVariableAccess(csrfToken, account, change.variable);
+        if (!alive.current) return;
+        if (!preconditionHolds(before, account, change)) {
+          setRemaining(null);
+          throw new Error('Stale review');
+        }
+      }
+      const changes = await previewCandidates(remaining);
+      if (alive.current && changes) {
+        setReview({ changes, skipped: [], count: new Set(changes.map((change) => change.variable)).size, continuation: true });
+        setRemaining(null);
+      }
+    } catch {
+      if (alive.current) setError('Remaining changes could not be re-reviewed. No writes were sent. Inspect current grants before preparing a new batch.');
     } finally {
       busyRef.current = false;
       if (alive.current) setStage('');
@@ -179,11 +220,16 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
     setReview(null);
     setConfirmation('');
     setError('');
-    setResults([...batch.map(({ variable, branch }) => ({ variable, branch, state: 'Not started' })),
-      ...review.skipped.map((variable) => ({ variable, branch: '—', state: 'No matching change needed at review' }))]);
+    setRemaining(null);
+    const plannedResults = [...batch.map(({ variable, branch }) => ({ variable, branch, state: 'Not started' })),
+      ...review.skipped.map((variable) => ({ variable, branch: '—', state: 'No matching change needed at review' }))];
+    setResults((previous) => review.continuation
+      ? previous.map((item) => plannedResults.find((planned) => planned.variable === item.variable && planned.branch === item.branch) ?? item)
+      : plannedResults);
     const finish = beginMutation('Applying bulk Conjur permissions…', ANCHOR);
-    const update = (index: number, state: string, runId?: string) => {
-      if (alive.current) setResults((previous) => previous.map((item, i) => i === index ? { ...item, state, runId } : item));
+    const update = (change: Candidate, state: string, runId?: string) => {
+      if (alive.current) setResults((previous) => previous.map((item) =>
+        item.variable === change.variable && item.branch === change.branch ? { ...item, state, runId } : item));
     };
     try {
       for (const [index, change] of batch.entries()) {
@@ -191,26 +237,27 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
         setStage('Checking change ' + (index + 1) + ' of ' + batch.length + '…');
         let state = 'Not started — preflight failed';
         let runId: string | undefined;
+        let expiredBeforeWrite = false;
         try {
           if (!approvalsFresh([change.preview])) {
+            expiredBeforeWrite = true;
             state = 'Not started — approval expired or too close to expiry';
             throw new Error('Expired approval');
           }
           const before = await readVariableAccess(csrfToken, account, change.variable);
           if (!alive.current) return;
-          const present = hasGrant(before, account, change);
-          if ((change.commandId === 'secret-permit' && (present || localID(before.policy) !== change.branch)) ||
-              (change.commandId === 'secret-deny' && !present)) {
+          if (!preconditionHolds(before, account, change)) {
             state = 'Not started — permissions changed since review';
             throw new Error('Stale review');
           }
           if (!approvalsFresh([change.preview])) {
+            expiredBeforeWrite = true;
             state = 'Not started — approval expired or too close to expiry';
             throw new Error('Expired approval');
           }
           setStage('Applying change ' + (index + 1) + ' of ' + batch.length + '…');
           state = 'Unconfirmed — inspect Execution History before retrying';
-          update(index, 'Applying');
+          update(change, 'Applying');
           const run = await completedRun(await createRun(csrfToken, {
             packId: PACK, commandId: change.commandId, values: change.values,
             approval: { id: change.preview.approval!.id },
@@ -225,10 +272,17 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
           if (hasGrant(after, account, change) !== (change.commandId === 'secret-permit')) {
             throw new Error('Readback mismatch');
           }
-          update(index, 'Verified', runId);
+          update(change, 'Verified', runId);
         } catch {
-          update(index, state, runId);
-          if (alive.current) setError('Batch stopped. Inspect current explicit grants and Execution History before reviewing remaining changes. No automatic retry or rollback was attempted.');
+          update(change, state, runId);
+          if (alive.current) {
+            if (expiredBeforeWrite) {
+              setRemaining(batch.slice(index));
+              setError('Batch stopped before an unstarted write because its approval is no longer fresh. Review the remaining exact changes and confirm again.');
+            } else {
+              setError('Batch stopped. Inspect current explicit grants and Execution History before reviewing remaining changes. No automatic retry or rollback was attempted.');
+            }
+          }
           return;
         }
       }
@@ -312,6 +366,8 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
           ownership and inherited access may still apply. Changes are sequential, not atomic.</p>
         <button type="submit" disabled={!available || !actionAvailable || !validRole || !variables || busy}>Review bulk changes</button>
       </form>
+      {remaining && <button type="button" className="secondary-button" disabled={busy || !available || !actionAvailable}
+        onClick={() => void reviewRemaining()}>Review remaining changes</button>}
       {review && <section className="mutation-approval" aria-label="Bulk permission review">
         <h4 ref={heading} tabIndex={-1}>{review.changes.length} policy changes across {review.count} selected variables</h4>
         {review.skipped.length > 0 && <p>No matching change needed at review: {review.skipped.join(', ')}</p>}
@@ -324,7 +380,8 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
           {review.changes[0].preview.context?.fields.map((field) =>
             <p key={field.label}><strong>{field.label}:</strong> {field.value}</p>)}
           <p>Review each policy above. Approvals expire quickly; if a change fails or cannot be verified,
-            later changes will not run. Successful earlier changes are not rolled back.</p>
+            later changes will not run. If approval expires before a write, review only the remaining
+            changes and confirm again. Successful earlier changes are not rolled back.</p>
           <label>Type <code>APPLY {review.changes.length}</code> to confirm these exact changes
             <input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={busy}
               maxLength={16} autoComplete="off" spellCheck={false} />
@@ -336,7 +393,7 @@ export function ConjurBulkPermissions({ tasks, csrfToken, account, endpoint, onO
       <WorkingStatus id={ANCHOR} active={stage !== '' || bulkPending} title={stage || 'Applying bulk Conjur permissions…'}
         mutation={bulkPending} track={!bulkPending} />
       {results.length > 0 && <section aria-label="Bulk permission results">
-        <h4>Batch results</h4>
+        <h4>Last batch results</h4>
         <div className="conjur-permissions-table" role="region" aria-label="Batch result table" tabIndex={0}>
           <table><thead><tr><th scope="col">Variable</th><th scope="col">Policy</th><th scope="col">Outcome</th></tr></thead>
             <tbody>{results.map((item) => <tr key={item.variable + '\n' + item.branch}><td><code>{item.variable}</code></td>

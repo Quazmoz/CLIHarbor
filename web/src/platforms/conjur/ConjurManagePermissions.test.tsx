@@ -401,6 +401,7 @@ test('bulk permission updates stop after an unconfirmed change and leave remaini
   expect(await within(region).findByRole('alert')).toHaveTextContent('Batch stopped');
   expect(within(region).getByText(/^Unconfirmed/)).toBeInTheDocument();
   expect(within(region).getByText('Not started')).toBeInTheDocument();
+  expect(within(region).queryByRole('button', { name: 'Review remaining changes' })).not.toBeInTheDocument();
   expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(1);
 });
 
@@ -434,4 +435,46 @@ test('bulk permission updates do not write when the explicit grant changes after
   expect(await within(region).findByRole('alert')).toHaveTextContent('Batch stopped');
   expect(within(region).getByText(/permissions changed since review/)).toBeInTheDocument();
   expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(0);
+});
+
+
+test('expired bulk approvals require a fresh review of only unstarted changes and preserve earlier results', async () => {
+  bulkMocks();
+  const now = Date.now();
+  let time = now;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => time);
+  try {
+    const preview = vi.mocked(previewRun).getMockImplementation()!;
+    vi.mocked(previewRun).mockImplementation(async (...args) => {
+      const plan = await preview(...args);
+      return { ...plan, approval: { ...plan.approval!, expiresAt: new Date(time + 120_000).toISOString() } };
+    });
+    const execute = vi.mocked(createRun).getMockImplementation()!;
+    vi.mocked(createRun).mockImplementation(async (...args) => {
+      const runResult = await execute(...args);
+      if (args[1].commandId === 'secret-permit') time += 60_000;
+      return runResult;
+    });
+    const { region, panel } = await reviewBulk();
+    fireEvent.change(within(panel).getByRole('textbox', { name: /Type APPLY 2/ }), { target: { value: 'APPLY 2' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Apply bulk permissions' }));
+    const resume = await within(region).findByRole('button', { name: 'Review remaining changes' });
+    expect(within(region).getByText(/^Verified/)).toBeInTheDocument();
+    expect(within(region).getByText(/approval expired or too close to expiry/)).toBeInTheDocument();
+    expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(1);
+    fireEvent.click(resume);
+    const next = await within(region).findByRole('region', { name: 'Bulk permission review' });
+    expect(next).toHaveTextContent('1 policy changes across 1 selected variables');
+    expect(vi.mocked(previewRun).mock.calls.map(([, request]) => request.values['variable-id']))
+      .toEqual(['db/password', 'db/other', 'db/other']);
+    const apply = within(next).getByRole('button', { name: 'Apply bulk permissions' });
+    expect(apply).toBeDisabled();
+    fireEvent.change(within(next).getByRole('textbox', { name: /Type APPLY 1/ }), { target: { value: 'APPLY 1' } });
+    fireEvent.click(apply);
+    await waitFor(() => expect(within(region).getAllByText(/^Verified/)).toHaveLength(2));
+    expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')
+      .map(([, request]) => request.values['variable-id'])).toEqual(['db/password', 'db/other']);
+  } finally {
+    clock.mockRestore();
+  }
 });
