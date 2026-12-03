@@ -5,6 +5,7 @@ import type { ToolDiagnostic } from '../../api/tools';
 import { fetchSecretAudit } from './secretAuditApi';
 import { ConjurCreateSecret } from './ConjurCreateSecret';
 import { ConjurManagePermissions } from './ConjurManagePermissions';
+import { ConjurBulkPermissions } from './ConjurBulkPermissions';
 import { ConjurMigrationWorkbench } from './ConjurMigrationWorkbench';
 import { ConjurSecretVersions } from './ConjurSecretVersions';
 import { ConjurRenameSecret } from './ConjurRenameSecret';
@@ -270,6 +271,10 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
               endpoint={ready ? target?.applianceUrl : undefined}
               contextKey={discoveryKey + '/' + (target?.applianceUrl ?? '') + '/' + (target?.account ?? '')} onOpenRuns={onOpenRuns} />
           )}
+          {csrfToken && <ConjurBulkPermissions
+            key={['bulk', discoveryKey, target?.account, target?.applianceUrl, ready, tab === 'access'].join('/')}
+            tasks={platformTasks} csrfToken={csrfToken} account={ready ? target?.account : undefined}
+            endpoint={ready ? target?.applianceUrl : undefined} onOpenRuns={onOpenRuns} />}
           {taskAction('secret-permit', 'change', 'Grant permission', 'Allow a host, group, layer, or user to read, execute, or update a secret variable.')}
           {taskAction('secret-deny', 'change', 'Revoke permission', 'Remove privileges granted by the same policy branch. Verify the original granting branch first.')}
         </div>

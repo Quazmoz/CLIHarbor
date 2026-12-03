@@ -50,6 +50,14 @@ export function parseVariableAccess(output: string, account: string, variableID:
   };
 }
 
+/** Read only the validated permission metadata, including the exact-ID fallback for spaces. */
+export async function readVariableAccess(csrfToken: string, account: string, id: string): Promise<VariableAccess> {
+  const output = needsSearchLookup(id) ? await findVariable(csrfToken, account, id, true)
+    : await runRead(csrfToken, 'resource-show', { 'resource-id': account + ':variable:' + id });
+  if (output === null) throw new Error('Conjur did not return this variable. Check the ID and your access.');
+  return parseVariableAccess(output, account, id);
+}
+
 interface Props {
   tasks: Task[];
   csrfToken: string;
@@ -85,7 +93,9 @@ export function ConjurManagePermissions({ tasks, csrfToken, account, endpoint, c
   useEffect(() => { if (change) reviewHeading.current?.focus(); }, [change]);
   const [approved, setApproved] = useState(false);
   const [stage, setStage] = useState('');
-  const pendingMutation = useMutationPending('conjur-permission-work-progress');
+  const singlePending = useMutationPending('conjur-permission-work-progress');
+  const bulkPending = useMutationPending('conjur-bulk-permission-work-progress');
+  const pendingMutation = singlePending || bulkPending;
   const busy = stage !== '' || pendingMutation;
   const [error, setError] = useState('');
   const [outcome, setOutcome] = useState('');
@@ -129,10 +139,7 @@ export function ConjurManagePermissions({ tasks, csrfToken, account, endpoint, c
   }
 
   async function readAccess(id: string) {
-    const output = needsSearchLookup(id) ? await findVariable(csrfToken, account!, id, true)
-      : await runRead(csrfToken, 'resource-show', { 'resource-id': account + ':variable:' + id });
-    if (output === null) throw new Error('Conjur did not return this variable. Check the ID and your access.');
-    const loaded = parseVariableAccess(output, account!, id);
+    const loaded = await readVariableAccess(csrfToken, account!, id);
     if (alive.current) { setAccess(loaded); setShown(id); }
   }
 
@@ -355,8 +362,8 @@ export function ConjurManagePermissions({ tasks, csrfToken, account, endpoint, c
               <button type="button" onClick={apply} disabled={!approved || busy}>Apply permission change</button>
             </section>
           )}
-          <WorkingStatus id="conjur-permission-work-progress" active={busy} title={stage || 'Changing Conjur permissions…'}
-            mutation={mutating || pendingMutation} track={!mutating && !pendingMutation} />
+          <WorkingStatus id="conjur-permission-work-progress" active={stage !== '' || singlePending} title={stage || 'Changing Conjur permissions…'}
+            mutation={mutating || singlePending} track={!mutating && !singlePending} />
           <p role="status" aria-live="polite">{outcome}</p>
           {result && <OperationResult result={result}>
             {onOpenRuns && <button type="button" className="secondary-button" onClick={onOpenRuns}>Open Execution History</button>}

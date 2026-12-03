@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ConjurManagePermissions, parseVariableAccess, policyRelativeVariableID } from './ConjurManagePermissions';
 import { createRun, previewRun } from '../../api/runs';
+import { ConjurBulkPermissions, bulkVariableIDs, bulkPermissionCandidates } from './ConjurBulkPermissions';
 import type { RunSnapshot } from '../../api/runs';
 import type { Task } from '../../api/tasks';
 
@@ -317,4 +318,120 @@ test('changing variables clears the prior grantee before another grant can be re
   fireEvent.click(screen.getByRole('button', { name: 'Show current permissions' }));
   expect(await screen.findByRole('combobox', { name: 'Grant access to' })).toHaveValue('');
   expect(screen.getByRole('button', { name: 'Review grant' })).toBeDisabled();
+});
+
+test('bulk input deduplicates exact IDs and rejects cross-account, ambiguous and oversized selections', () => {
+  expect(bulkVariableIDs('apps/db/password\ndev:variable:apps/db/password\napps/with space', 'dev'))
+    .toEqual(['apps/db/password', 'apps/with space']);
+  for (const input of ['other:variable:apps/db/password', 'dev:host:apps/web', ' apps/db/password',
+    '/apps/db/password', Array.from({ length: 11 }, (_, i) => 'secret/' + i).join('\n')]) {
+    expect(() => bulkVariableIDs(input, 'dev')).toThrow();
+  }
+});
+
+test('bulk grants use defining policy and revokes use original grant policy, not the variable owner', () => {
+  const access = parseVariableAccess(JSON.stringify(resource), 'dev', 'apps/db/password');
+  expect(bulkPermissionCandidates('dev', 'apps/db/password', access, 'dev:group:admins', 'read', 'secret-permit')[0].values)
+    .toMatchObject({ 'policy-branch': 'apps', 'variable-id': 'db/password', 'role-id': '/admins' });
+  expect(bulkPermissionCandidates('dev', 'apps/db/password', access, 'dev:host:apps/web', 'execute', 'secret-deny')[0].values)
+    .toMatchObject({ 'policy-branch': 'root', 'variable-id': 'apps/db/password', privileges: 'execute' });
+  expect(bulkPermissionCandidates('dev', 'apps/db/password', access, 'dev:host:apps/web', 'read', 'secret-deny')).toEqual([]);
+  expect(() => bulkPermissionCandidates('dev', 'apps/db/password', {
+    ...access, permissions: [{ ...access.permissions[0], policy: 'dev:policy:unrelated' }],
+  }, 'dev:host:apps/web', 'execute', 'secret-deny')).toThrow();
+});
+
+function bulkMocks(failFirst = false) {
+  const granted = new Set<string>();
+  let approvals = 0;
+  vi.mocked(previewRun).mockImplementation(async (_, request) => ({
+    packId: PACK, commandId: request.commandId, toolId: 'conjur', executableName: 'conjur', args: ['policy'], risk: 'change',
+    impact: { targetLabel: 'Variable', target: request.values['variable-id'] as string, effect: 'Write', scope: 'single' },
+    approval: { ...approval, id: String(++approvals).padStart(32, '0') }, stdin: '- !permit\n',
+    context: { fields: [{ label: 'Account', value: 'dev' }, { label: 'Endpoint', value: 'https://example.test' }] },
+  }));
+  vi.mocked(createRun).mockImplementation(async (_, request) => {
+    if (request.commandId === 'list-resources') return run('list-resources', lists[request.values.kind as string]);
+    if (request.commandId === 'resource-show') {
+      const id = String(request.values['resource-id']);
+      return run('resource-show', { ...resource, id,
+        permissions: granted.has(id) ? [{ role: 'dev:group:admins', policy: 'dev:policy:apps', privilege: 'read' }] : [] });
+    }
+    if (request.commandId === 'secret-permit') {
+      if (failFirst) return { ...run(request.commandId), exitCode: 1 };
+      granted.add('dev:variable:apps/' + request.values['variable-id']);
+    }
+    return run(request.commandId);
+  });
+}
+
+async function reviewBulk() {
+  render(<ConjurBulkPermissions tasks={tasks} csrfToken="csrf" account="dev" endpoint="https://example.test" />);
+  const region = screen.getByRole('region', { name: 'Bulk Conjur secret permissions' });
+  fireEvent.click(within(region).getByRole('button', { name: /Bulk update permissions/ }));
+  await within(region).findByRole('option', { name: 'admins' });
+  fireEvent.change(within(region).getByRole('textbox', { name: /Secret variable IDs/ }),
+    { target: { value: 'apps/db/password\napps/db/other' } });
+  fireEvent.change(within(region).getByRole('combobox', { name: 'Bulk role' }), { target: { value: 'group:admins' } });
+  fireEvent.click(within(region).getByRole('button', { name: 'Review bulk changes' }));
+  const panel = await within(region).findByRole('region', { name: 'Bulk permission review' });
+  return { region, panel };
+}
+
+test('bulk permission updates preview every exact target, require typed approval and verify each change', async () => {
+  bulkMocks();
+  const { region, panel } = await reviewBulk();
+  expect(previewRun).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(0);
+  const apply = within(panel).getByRole('button', { name: 'Apply bulk permissions' });
+  expect(apply).toBeDisabled();
+  fireEvent.change(within(panel).getByRole('textbox', { name: /Type APPLY 2/ }), { target: { value: 'APPLY 2' } });
+  fireEvent.click(apply);
+  await waitFor(() => expect(within(region).getAllByText(/^Verified/)).toHaveLength(2));
+  const mutations = vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit');
+  expect(mutations.map(([, request]) => request.values['variable-id'])).toEqual(['db/password', 'db/other']);
+  expect(new Set(mutations.map(([, request]) => request.approval?.id)).size).toBe(2);
+});
+
+test('bulk permission updates stop after an unconfirmed change and leave remaining targets unstarted', async () => {
+  bulkMocks(true);
+  const { region, panel } = await reviewBulk();
+  fireEvent.change(within(panel).getByRole('textbox', { name: /Type APPLY 2/ }), { target: { value: 'APPLY 2' } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Apply bulk permissions' }));
+  expect(await within(region).findByRole('alert')).toHaveTextContent('Batch stopped');
+  expect(within(region).getByText(/^Unconfirmed/)).toBeInTheDocument();
+  expect(within(region).getByText('Not started')).toBeInTheDocument();
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(1);
+});
+
+test('bulk permission updates reject a mismatched target context before any mutation', async () => {
+  bulkMocks();
+  vi.mocked(previewRun).mockImplementationOnce(async (_, request) => ({
+    packId: PACK, commandId: request.commandId, toolId: 'conjur', executableName: 'conjur', args: ['policy'], risk: 'change',
+    impact: { targetLabel: 'Variable', target: request.values['variable-id'] as string, effect: 'Write', scope: 'single' },
+    approval, stdin: '- !permit\n',
+    context: { fields: [{ label: 'Account', value: 'other' }, { label: 'Endpoint', value: 'https://example.test' }] },
+  }));
+  render(<ConjurBulkPermissions tasks={tasks} csrfToken="csrf" account="dev" endpoint="https://example.test" />);
+  const region = screen.getByRole('region', { name: 'Bulk Conjur secret permissions' });
+  fireEvent.click(within(region).getByRole('button', { name: /Bulk update permissions/ }));
+  await within(region).findByRole('option', { name: 'admins' });
+  fireEvent.change(within(region).getByRole('textbox', { name: /Secret variable IDs/ }), { target: { value: 'apps/db/password' } });
+  fireEvent.change(within(region).getByRole('combobox', { name: 'Bulk role' }), { target: { value: 'group:admins' } });
+  fireEvent.click(within(region).getByRole('button', { name: 'Review bulk changes' }));
+  expect(await within(region).findByRole('alert')).toHaveTextContent('matching approvals');
+  expect(within(region).queryByRole('button', { name: 'Apply bulk permissions' })).not.toBeInTheDocument();
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(0);
+});
+
+test('bulk permission updates do not write when the explicit grant changes after review', async () => {
+  bulkMocks();
+  const { region, panel } = await reviewBulk();
+  vi.mocked(createRun).mockResolvedValueOnce(run('resource-show', { ...resource,
+    permissions: [{ role: 'dev:group:admins', policy: 'dev:policy:apps', privilege: 'read' }] }));
+  fireEvent.change(within(panel).getByRole('textbox', { name: /Type APPLY 2/ }), { target: { value: 'APPLY 2' } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Apply bulk permissions' }));
+  expect(await within(region).findByRole('alert')).toHaveTextContent('Batch stopped');
+  expect(within(region).getByText(/permissions changed since review/)).toBeInTheDocument();
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-permit')).toHaveLength(0);
 });
