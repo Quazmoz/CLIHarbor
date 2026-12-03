@@ -399,6 +399,35 @@ Every change is one explicitly approved run bound to the displayed account
 and endpoint, and permissions are re-read from Conjur afterwards. Inherited access through role membership is
 not listed.
 
+**Bulk update permissions** (Access tab) allows a single role and a single
+privilege (`read`, `execute`, or `update`) to be granted or revoked across
+up to 10 explicitly selected variable IDs. Select visible IDs or paste exact
+same-account IDs, one per line. Duplicate IDs are deduplicated; foreign-account
+IDs, unsafe policy-relative references, and more than 10 planned changes block
+review. Grants use each variable's defining policy; revocations target each
+matching explicit grant's original policy. No-op targets are reported separately.
+
+The browser reads validated resource metadata for all targets before previewing
+each existing approval-gated command. It displays every policy document and
+requires typing `APPLY N` for the reviewed change count. Individual backend
+approvals remain short-lived and single-use. Before each sequential write,
+the browser re-reads the relevant permission and checks approval freshness.
+After each successful run it verifies the explicit grant's presence or absence.
+A stale review, expired approval, failed/unknown run, or unverified readback
+stops the remaining work. If an approval becomes too old **before** submitting
+its mutation, **Review remaining changes** re-reads and previews only the exact
+unstarted policy operations, retaining earlier results and requiring a fresh
+typed confirmation. No continuation is offered for an unknown write or stale
+permission state; inspect Execution History and current access instead. There
+is no automatic rollback, retry, wildcard
+expansion, secret-value retrieval, or effective-access guarantee. Leaving the
+workspace or changing its target stops later steps; an already-started command
+may finish. While the batch is actively reviewing or applying, other Conjur
+tabs are disabled. After completion the Access tab preserves the last results
+with the reviewed role, privilege and action until a new batch is applied or
+the workspace target changes. Qualification still requires the normal local
+and real-tenant gates.
+
 While the reviewed `list-resources` CLI runs, the guided forms show a loading
 spinner and disabled dropdown placeholders. Successful inventory reads replace
 the placeholders with selectable roles/policies; failed reads clear the loading
