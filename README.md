@@ -14,7 +14,7 @@ CLIHarbor runs on Windows and macOS. It wraps official CLIs through reviewed, ve
 
 ## Quickstart
 
-**Have a source checkout? Double-click [Launch-CLIHarbor.cmd](Launch-CLIHarbor.cmd) on Windows or [Launch-CLIHarbor.command](Launch-CLIHarbor.command) on macOS.** Keep the launcher in the checkout's root folder. Install the pinned Go/Node/npm versions below first; Windows also uses its built-in Windows PowerShell under your approved execution policy. The launcher runs the restart helper: a fresh TypeScript/frontend/Go build, then the full browser workspace with all built-in packs and dedicated integrations. It does **not** run lint or tests. The first build needs network access for locked dependencies and can take several minutes. Later launches also rebuild; they never fall back to an old executable after a build failure.
+**Have a source checkout? Double-click [Launch-CLIHarbor.cmd](Launch-CLIHarbor.cmd) on Windows or [Launch-CLIHarbor.command](Launch-CLIHarbor.command) on macOS.** Keep the launcher in the checkout's root folder. Install the pinned Go/Node/npm versions first (see [Windows development setup](#developer-quickstart) or the [macOS quickstart](#macos-build-and-launch)); Windows also uses its built-in Windows PowerShell under your approved execution policy. The launcher runs the restart helper: a fresh TypeScript/frontend/Go build, then the full browser workspace with all built-in packs and dedicated integrations. It does **not** run lint or tests. The first build needs network access for locked dependencies and can take several minutes. Later launches also rebuild; they never fall back to an old executable after a build failure.
 
 Use the newly opened browser tab. Install missing supported tools through **Add a CLI**, then use **Sign in** as needed; available operations depend on your OS, installed CLIs and vendor permissions. Terraform project roots and browser password-sharing certificates still need explicit operator configuration; see [Terraform setup](docs/TERRAFORM_INTEGRATION.md) and [Password sharing](docs/PASSWORD_SHARING.md). Stop a manually launched instance through its own terminal before using the launcher, and wait for active operations/sign-in to finish before relaunching. To stop a launcher-owned instance, use the stop command in [Developer quickstart](#developer-quickstart). Build failures stay visible in the launcher window. These files launch a development checkout; use the qualified Windows bundle procedure below on managed evaluation laptops.
 
@@ -242,6 +242,14 @@ The [pack specification](docs/PACK_SPEC.md#18-pack-authoring-commands) covers fi
 ## Developer quickstart
 
 Use the pinned toolchains listed in the macOS quickstart, clone **`dev`**, and work from the repository root. The frontend is embedded in the Go executable; use the restart helpers even for the first launch.
+
+On a new Windows development laptop, clone `dev` or [download and extract the `dev` source ZIP](https://github.com/Quazmoz/CLIHarbor/archive/refs/heads/dev.zip) if Git is not installed yet. From the checkout root in PowerShell, run:
+
+```powershell
+.\tools\setup-dev.ps1
+```
+
+The setup script installs missing Git and pinned Go via WinGet, and pinned Node.js with bundled npm via the verified official MSI (Windows x64/ARM64). Use `-WhatIf` to preview. Network access, a working WinGet source (for missing Git or Go), and installer approval may be required. Setup does not replace tools already on `PATH`; if policy blocks an installer or an existing version is incompatible, use your organization's approved installation method. After installation, open a fresh PowerShell from the Start menu and rerun the setup command to verify `PATH`. Then run `.\start.ps1` to download locked project dependencies, build, and launch. Setup does not install vendor CLIs or sign in.
 
 | Action | macOS / Linux | Windows PowerShell |
 | --- | --- | --- |
