@@ -6,6 +6,7 @@ import { fetchSecretAudit } from './secretAuditApi';
 import { ConjurCreateSecret } from './ConjurCreateSecret';
 import { ConjurManagePermissions } from './ConjurManagePermissions';
 import { ConjurBulkPermissions } from './ConjurBulkPermissions';
+import { BULK_SECRET_VALUES_ACTIVITY, ConjurBulkSecretValues } from './ConjurBulkSecretValues';
 import { ConjurMigrationWorkbench } from './ConjurMigrationWorkbench';
 import { ConjurSecretVersions } from './ConjurSecretVersions';
 import { ConjurRenameSecret } from './ConjurRenameSecret';
@@ -65,7 +66,7 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
   const { local } = useOperationActivity();
   const workspaceBusy = Object.values(local).some((work) => work.path === window.location.pathname && work.anchor?.startsWith('conjur-'));
   const bulkBusy = Object.values(local).some((work) => work.path === window.location.pathname &&
-    work.anchor === 'conjur-bulk-permission-work-progress');
+    (work.anchor === 'conjur-bulk-permission-work-progress' || work.anchor === BULK_SECRET_VALUES_ACTIVITY));
   const sequence = useRef(requestedTask?.sequence ?? 0);
   const [choice, setChoice] = useState(requestedTask?.commandId ?? '');
   const [createRequest, setCreateRequest] = useState<ConjurTaskRequest | null>(requestedTask && createCommands.includes(requestedTask.commandId) ? requestedTask : null);
@@ -245,6 +246,9 @@ export function ConjurWorkspace({ platform, tasks, tool, csrfToken, onOpenRuns, 
           ) : <Action title="Create secret" detail="Requires a verified browser session." available={false} onOpen={() => {}} />}
           {taskAction('list-variables', 'read', 'Browse variables', 'Find visible variable IDs without exposing their stored values.')}
           {taskAction('secret-set-value', 'change', 'Update value', 'Store a new value version in Conjur. Update the credential in its source system separately.')}
+          {csrfToken && <ConjurBulkSecretValues key={'bulk-values/' + discoveryKey + '/' + (target?.account ?? '') + '/' + (target?.applianceUrl ?? '')}
+            tasks={platformTasks} csrfToken={csrfToken} account={ready ? target?.account : undefined}
+            endpoint={ready ? target?.applianceUrl : undefined} onOpenRuns={onOpenRuns} />}
           {csrfToken && <ConjurRenameSecret key={'rename/' + discoveryKey + '/' + (target?.account ?? '') + '/' + (target?.applianceUrl ?? '')}
             tasks={platformTasks} csrfToken={csrfToken} account={ready ? target?.account : undefined}
             endpoint={ready ? target?.applianceUrl : undefined} onOpenRuns={onOpenRuns} />}

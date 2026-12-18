@@ -3811,6 +3811,8 @@ select:not([multiple]):not([size]):disabled {
 .conjur-permissions-form p { line-height: 1.55; }
 .conjur-permissions-grant { margin-top: 0.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border-strong); }
 .conjur-permissions-form button[type="submit"] { justify-self: start; }
+.conjur-bulk-secret-values fieldset { display: grid; gap: 0.75rem; min-width: 0; border: 0; margin: 0; padding: 0; }
+.conjur-bulk-secret-values li { overflow-wrap: anywhere; }
 .conjur-permission-unavailable { color: var(--text-muted); font-size: 0.8rem; }
 
 /* Password transfer is a separate local utility; secret controls never persist. */

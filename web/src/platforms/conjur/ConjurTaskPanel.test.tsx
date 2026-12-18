@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ConjurTaskPanel } from './ConjurTaskPanel';
+import { ConjurBulkSecretValues } from './ConjurBulkSecretValues';
 import { createRun, previewRun, type RunSnapshot } from '../../api/runs';
 import type { Task, TaskInput } from '../../api/tasks';
 import { clientError } from '../../api/errors';
@@ -44,6 +45,74 @@ async function selectVariable() {
   await within(select).findByRole('option', { name: 'apps/db/password' });
   fireEvent.change(select, { target: { value: 'value:apps/db/password' } });
 }
+
+async function prepareBulk(ids: string[]) {
+  vi.mocked(createRun).mockResolvedValueOnce(run('list-resources', ids.slice(0, 1).map((id) => 'dev:variable:' + id)));
+  render(<ConjurBulkSecretValues {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: /Bulk update secret values/ }));
+  const dropdown = screen.getByRole('combobox', { name: 'Add a variable' });
+  await within(dropdown).findByRole('option', { name: ids[0] });
+  fireEvent.change(dropdown, { target: { value: ids[0] } });
+
+  vi.mocked(createRun).mockResolvedValueOnce(run('list-resources', ids.slice(1).map((id) => 'dev:variable:' + id)));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search variable IDs' }), { target: { value: 'another match' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search Conjur' }));
+  await within(dropdown).findByRole('option', { name: ids[1] });
+  for (const id of ids.slice(1)) fireEvent.change(dropdown, { target: { value: id } });
+
+  const secret = screen.getByLabelText('New shared secret value');
+  fireEvent.change(secret, { target: { value: 'bulk-secret-fixture' } });
+  const original = vi.mocked(previewRun).getMockImplementation()!;
+  let index = 0;
+  vi.mocked(previewRun).mockImplementation(async (token, request) => {
+    const plan = await original(token, request);
+    return { ...plan, approval: { ...plan.approval!, id: (++index).toString(16).padStart(32, '0') } };
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review bulk update' }));
+  const approval = await screen.findByRole('region', { name: 'Bulk secret value approval' });
+  expect(approval).toHaveTextContent('Review ' + ids.length + ' variable updates');
+  for (const id of ids) expect(within(approval).getByText('dev:variable:' + id)).toBeInTheDocument();
+  expect(approval).not.toHaveTextContent('bulk-secret-fixture');
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-set-value')).toHaveLength(0);
+  const apply = within(approval).getByRole('button', { name: 'Apply bulk update' });
+  expect(apply).toBeDisabled();
+  fireEvent.change(within(approval).getByLabelText('Bulk update confirmation'), { target: { value: 'APPLY ' + ids.length } });
+  return { apply, secret };
+}
+
+test('bulk update preserves selections across searches and writes the same value to 33 exact targets', async () => {
+  const ids = Array.from({ length: 33 }, (_, index) => 'apps/Team-' + (index + 1) + '.client_secret');
+  const { apply, secret } = await prepareBulk(ids);
+  let finish!: (value: RunSnapshot) => void;
+  vi.mocked(createRun).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  fireEvent.click(apply);
+  fireEvent.click(apply);
+  expect(secret).toHaveValue('');
+  const writes = () => vi.mocked(createRun).mock.calls.flatMap(([, request]) => request.commandId === 'secret-set-value' ? [request] : []);
+  expect(writes()).toHaveLength(1);
+  await act(async () => finish(run('secret-set-value')));
+  expect(await screen.findByText('33 of 33 writes completed.')).toBeInTheDocument();
+  expect(writes()).toEqual(ids.map((id, index) => ({
+    packId: PACK, commandId: 'secret-set-value',
+    values: { 'variable-id': 'dev:variable:' + id, value: 'bulk-secret-fixture' },
+    approval: { id: (index + 1).toString(16).padStart(32, '0') },
+  })));
+});
+
+test('bulk update stops after an unconfirmed write without leaking the value or retrying', async () => {
+  const { apply, secret } = await prepareBulk(['apps/first', 'apps/second', 'apps/third']);
+  vi.mocked(createRun).mockResolvedValueOnce(run('secret-set-value'))
+    .mockRejectedValueOnce(new Error('bulk-secret-fixture'));
+  fireEvent.click(apply);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Batch stopped on an unconfirmed write');
+  const results = screen.getByRole('region', { name: 'Bulk secret value results' });
+  expect(results).toHaveTextContent('1 of 3 writes completed.');
+  expect(results).toHaveTextContent('apps/second: Unconfirmed');
+  expect(results).toHaveTextContent('apps/third: Not started');
+  expect(document.body).not.toHaveTextContent('bulk-secret-fixture');
+  expect(secret).toHaveValue('');
+  expect(vi.mocked(createRun).mock.calls.filter(([, request]) => request.commandId === 'secret-set-value')).toHaveLength(2);
+});
 
 test('searches Conjur beyond the initial options without submitting the action or its secret', async () => {
   render(<ConjurTaskPanel {...props} task={set} />);

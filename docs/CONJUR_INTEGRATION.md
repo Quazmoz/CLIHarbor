@@ -306,6 +306,7 @@ permissions, inventory, and diagnostics:
 - **Read / browse** opens bounded, metadata-only variable inventory. This is
   deliberately **not** a secret-value retrieval action.
 - **Update value** opens the approval-gated, stdin-only `secret-set-value` task.
+- **Bulk update secret values** lets you add 2–50 visible variables from a searchable dropdown, enter one new value, and review the exact variables, account and endpoint before applying. Each variable gets a separate approved, stdin-only write and a run in Execution History. The batch is not atomic: it stops on an unconfirmed write or an expiring approval and shows completed, unconfirmed and unstarted targets. It never retries or rolls back automatically. This does not update the credential in its source system.
 - **Delete secret** opens the existing destructive `secret-delete` task with
   typed confirmation. No deletion is performed from a shortcut click.
 

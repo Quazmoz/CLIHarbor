@@ -449,7 +449,9 @@ Desktop and 320px checks cover permission review and update-value selectors.
 `ConjurDedicatedJourney.test.tsx` checks route continuity and exact grant inputs;
 `ConjurTaskPanel.test.tsx` checks write-only value clearing, duplicate prevention,
 typed destructive confirmation, context mismatch, approval invalidation and
-LDAP multi-selection. Existing permission tests keep granting-policy scoping,
+LDAP multi-selection. Bulk value tests cover a 33-target batch across dropdown
+searches and an interrupted batch with no replay or value disclosure.
+Existing permission tests keep granting-policy scoping,
 partial-result recovery, busy guards and delayed reads. Generic task tests also
 qualify the extracted shared typed controls. Creation and update regressions
 cover multi-line certificate entry, blocked masked-field pastes, the exact
