@@ -23,7 +23,7 @@ Official sources:
 - https://github.com/cyberark/idsec-sdk-golang/blob/v0.13.0/pkg/services/pcloud/accounts/actions/idsec_pcloud_accounts_actions_schemas.go
 - https://github.com/cyberark/idsec-sdk-golang/blob/v0.13.0/pkg/services/pcloud/safes/actions/idsec_pcloud_safes_actions_schemas.go
 
-Supported reviewed CLI version range: `>=0.13.0-0 <0.15.0-0` (pack 0.2.0).
+Supported reviewed CLI version range: `>=0.13.0-0 <0.15.0-0`.
 
 ### v0.14 requalification — 2026-11-04
 
@@ -45,13 +45,14 @@ argv CLIHarbor sends. The v0.14.1 Windows AMD64 archive SHA-256 is
 `f0f16de7fa94b9bb35e67cf8734d3339eca910b696a1d89d3936cf69f6b69209`
 (archive digest only, as above). v0.15+ stays refused until reviewed. This is
 source review; live-tenant and native Windows acceptance of v0.14 remain gates.
-The version probe is `idsec version --silent`. The initial pass only
-discovers **approved existing** installations; no automatic Idsec download,
-update, installation, or privileged installer is available. The upstream
-Windows AMD64 release archive has SHA-256
-`63acc91181651d50b2e4ec58d60ca0b2183bc40931c4f786efd5c266520ac9e0`;
-that **archive** hash is not the extracted executable hash, publisher
-validation, or your organization's approval.
+The version probe is `version --silent`. Pack 0.3.0 adds explicit
+**Add a CLI → Install Idira PAM** for a missing Windows x64 tool. The installer
+verifies the official v0.14.1 ZIP and its `idsec-windows.exe` member separately,
+then qualifies the pinned version before making it available for the current
+user. It does not require elevation, edit PATH, install automatically, replace
+an existing installation, or configure or authenticate a vendor profile.
+Other platforms still use approved existing installations. See the
+[CLI catalog](CLI_CATALOG.md) for artifact provenance.
 
 ### Enabled exact operations
 
@@ -89,7 +90,7 @@ Generic run history may retain only the allowlisted output and metadata.
 ## Windows work-laptop test (non-elevated, explicitly authorized)
 
 1. **Before testing:** get employer approval for the CLIHarbor evaluation
-   executable, the `idsec.exe` you intend to invoke, and read-only tenant
+   executable,    the Idsec executable you intend to invoke, and read-only tenant
    access. Use your already provisioned Windows user identity. Do not
    disable EDR, Application Control, TLS validation, certificates or proxy.
 2. Obtain a separately qualified CLIHarbor evaluation bundle built from the
@@ -114,9 +115,14 @@ Generic run history may retain only the allowlisted output and metadata.
 7. From the **qualified** extracted CLIHarbor bundle, launch normal user
    CMD: `bin\cliharbor-windows-x64-evaluation.exe serve --no-auto-setup`.
    The exact executable name may differ by verified distribution. If
-   discovery cannot select one exact approved `idsec.exe`, restart with
+   discovery cannot select one exact approved executable, restart with
    `--tool-path "cyberark-idira-pam/idsec=C:\Approved\Path\idsec.exe"`,
    using the real authorized absolute path.
+   To test the managed-install path instead, use a clean Windows x64 account
+   with no discoverable Idsec. Select **Add a CLI → Install Idira PAM**, check
+   that it becomes ready without restarting, and verify that the installed
+   `idsec-windows.exe` remains ready after relaunch. Use the qualified path
+   shown in Diagnostics for the vendor-terminal configuration and login steps.
 8. In **Built-in CLIs → Idira PAM**, review discovery, then choose
    **Browse approved tasks** and open **Check PAM session**. Only a
    successful explicit result with `authenticated: true` establishes

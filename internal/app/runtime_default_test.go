@@ -157,7 +157,16 @@ func TestPrepareRuntimeLoadsEmbeddedFirstPartyPacksWhenDefaultsEnabled(t *testin
 		t.Fatalf("missing-tool catalog = %#v; tasks = %#v", tools, catalog.ListTasks())
 	}
 	terraformCatalogued := false
+	idiraCatalogued := false
 	for _, tool := range tools {
+		if tool.PackID == "cyberark-idira-pam" {
+			idiraCatalogued = true
+			supported := runtime.GOOS == "windows" && runtime.GOARCH == "amd64"
+			if tool.ToolID != "idsec" || tool.Status != string(discovery.StatusMissing) ||
+				(tool.Install != nil) != supported || (tool.Install != nil && tool.Install.Version != "0.14.1") {
+				t.Fatalf("Idira PAM catalog entry = %#v", tool)
+			}
+		}
 		if tool.PackID == "terraform-cli" {
 			terraformCatalogued = true
 			if tool.PackName != "HashiCorp Terraform" || tool.ToolID != "terraform" ||
@@ -177,6 +186,9 @@ func TestPrepareRuntimeLoadsEmbeddedFirstPartyPacksWhenDefaultsEnabled(t *testin
 	}
 	if !terraformCatalogued {
 		t.Fatal("Terraform is absent from the built-in CLI catalog")
+	}
+	if !idiraCatalogued {
+		t.Fatal("Idira PAM is absent from the built-in CLI catalog")
 	}
 }
 
@@ -364,7 +376,7 @@ commands: {}
 	}
 }
 
-func TestPrepareRuntimeNeverAutoProvisionsDocker(t *testing.T) {
+func TestPrepareRuntimeOnlyAutoProvisionsConjur(t *testing.T) {
 	t.Parallel()
 
 	provisioner := &recordingProvisioner{}

@@ -43,9 +43,14 @@ func TestIdiraPAMPackIsVerifiedReadOnly(t *testing.T) {
 		}
 	}
 	if tool.VersionConstraint != ">=0.13.0-0 <0.15.0-0" ||
-		tool.SessionCheck == nil || tool.SessionCheck.CommandID != "session-status" ||
-		tool.Install != nil {
-		t.Fatalf("PAM compatibility, auth or installation authority changed: %#v", tool)
+		tool.SessionCheck == nil || tool.SessionCheck.CommandID != "session-status" {
+		t.Fatalf("PAM compatibility or auth authority changed: %#v", tool)
+	}
+	if tool.Install == nil || len(tool.Install.Artifacts) != 1 {
+		t.Fatalf("PAM managed installation must be limited to Windows x64: %#v", tool.Install)
+	}
+	if _, ok := tool.Install.Artifacts["windows-amd64"]; !ok {
+		t.Fatal("PAM managed installation is missing the reviewed Windows x64 artifact")
 	}
 	// Reviewed upstream releases only: v0.14 was requalified; v0.15 must stay refused.
 	constraint, err := semver.NewConstraint(tool.VersionConstraint)

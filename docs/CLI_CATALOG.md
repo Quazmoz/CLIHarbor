@@ -9,7 +9,7 @@ startup and can use the same catalog.
 | CLI | Pinned download | Managed installation platforms |
 | --- | --- | --- |
 | CyberArk Conjur | 9.3.1 (`9.3.1-7207d6a` CLI version) | Windows amd64; macOS amd64 and arm64 |
-| CyberArk Idira PAM (`idsec`) | Existing approved v0.13.x or v0.14.x installation | Discovery only; no managed installation; read-only Safes/accounts metadata (unqualified candidate) |
+| CyberArk Idira PAM (`idsec`) | 0.14.1 | Windows amd64 (explicit install only); other platforms use existing approved installations |
 | Kubernetes kubectl | 1.35.3 | Windows, macOS, Linux: amd64 and arm64 |
 | GitHub CLI | 2.101.0 | Windows and macOS: amd64 and arm64 |
 | Docker CLI | Existing installation | Discovery only; use an approved Docker setup with a working engine |
@@ -18,7 +18,9 @@ startup and can use the same catalog.
 | HashiCorp Vault | Existing installation | Discovery only; executables exceed the 512 MiB portable-install bound |
 | HashiCorp Terraform | Official HashiCorp download link (manual current-user setup) | Discovery; offline help; approved-project configuration fmt checks and local-state address inventory (no mutations) |
 
-Idira PAM intentionally omits managed-download metadata despite the upstream v0.13.0–v0.14.1 releases: the Windows ZIPs have official archive digests, but no independently reviewed embedded executable hash and organization approval. See [Idira PAM](IDIRA_PAM.md).
+For Idira PAM, **Install Idira PAM** is offered only when the tool is missing on
+Windows x64. It does not configure a profile or sign in. Obtain organization
+approval before use on a managed device. See [Idira PAM](IDIRA_PAM.md).
 
 Other platform combinations show installation guidance rather than an Install
 button. Conjur's existing Windows-only automatic setup remains separate;
@@ -97,10 +99,16 @@ official release API's digest and size; each exact executable member was then
 hashed and measured independently. GitHub and kubectl binaries were not run for that review. The macOS arm64 Conjur
 standalone executable was independently hash/size verified and its version probe
 was run to qualify the exact CLI version.
+The Idira PAM 0.3.0 pack pins the official v0.14.1 Windows x64 ZIP by release
+API SHA-256 and size, and independently pins the extracted `idsec-windows.exe`
+by SHA-256 and size. Windows verified its Authenticode signature during review,
+and `version --silent` returned `0.14.1`. These checks do not establish employer
+approval or managed-device acceptance.
 
 Primary references:
 
 - [CyberArk Conjur v9.3.1 release metadata](https://api.github.com/repos/cyberark/conjur-cli-go/releases/tags/v9.3.1)
+- [CyberArk Idsec v0.14.1 release metadata](https://api.github.com/repos/cyberark/idsec-cli-golang/releases/tags/v0.14.1)
 - [Kubernetes download and checksum procedure](https://kubernetes.io/docs/tasks/tools/install-kubectl-windows/)
 - [kubectl version skew policy](https://kubernetes.io/releases/version-skew-policy/#kubectl)
 - [GitHub CLI v2.101.0 release](https://github.com/cli/cli/releases/tag/v2.101.0)

@@ -3,13 +3,26 @@ kind: CliPack
 metadata:
   id: cyberark-idira-pam
   name: Idira PAM
-  version: 0.2.0
+  version: 0.3.0
   description: Reviewed CyberArk idsec v0.13–v0.14 Privilege Cloud session and bounded non-secret inventory workflows.
 runtime:
   platforms: [windows, linux, darwin]
   tools:
     idsec:
-      executableNames: [idsec]
+      executableNames: [idsec, idsec-windows.exe]
+      install:
+        version: 0.14.1
+        artifacts:
+          windows-amd64:
+            archivePath: idsec-windows.exe
+            executableName: idsec-windows.exe
+            executableSha256: a672192cad9b7cc39512b6cd7ccdab851291f59f173a9abed041929d6051aeee
+            executableSizeBytes: 34614512
+            format: zip
+            redirectHosts: [release-assets.githubusercontent.com]
+            sha256: f0f16de7fa94b9bb35e67cf8734d3339eca910b696a1d89d3936cf69f6b69209
+            sizeBytes: 17044007
+            url: https://github.com/cyberark/idsec-cli-golang/releases/download/v0.14.1/idsec_0.14.1_windows_amd64.zip
       versionProbe:
         args: [version, --silent]
         parser: semver-text
