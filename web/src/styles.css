@@ -3911,8 +3911,7 @@ button[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
 .terraform-safety { border-inline-start: 3px solid currentColor; padding-inline-start: 1rem; display: grid; gap: .5rem; }
 @media(max-width: 420px) { .terraform-table { min-width: 34rem; } }
 
-/* Official Terraform acquisition opens an external vendor page; it is not an in-app install. */
-a.terraform-download-link {
+a.vendor-setup-link {
   display: inline-flex;
   align-items: center;
   width: fit-content;
@@ -3927,8 +3926,8 @@ a.terraform-download-link {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-a.terraform-download-link:hover { filter: brightness(1.15); }
-a.terraform-download-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+a.vendor-setup-link:hover { filter: brightness(1.15); }
+a.vendor-setup-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* No-admin Terraform setup: keep numbered steps readable inside diagnostic cards. */
 .tool-list .terraform-setup-steps { display: grid; gap: .65rem; margin: .25rem 0; padding-left: 1.5rem; list-style: decimal; }

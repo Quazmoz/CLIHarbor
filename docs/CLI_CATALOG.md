@@ -22,9 +22,14 @@ For Idira PAM, **Install Idira PAM** is offered only when the tool is missing on
 Windows x64. It does not configure a profile or sign in. Obtain organization
 approval before use on a managed device. See [Idira PAM](IDIRA_PAM.md).
 
-Other platform combinations show installation guidance rather than an Install
-button. Conjur's existing Windows-only automatic setup remains separate;
-macOS Conjur, kubectl, and GitHub CLI downloads require an explicit Install action.
+For every built-in CLI supported on the current host, **Add a CLI** and
+**Diagnostics** offer either a verified in-app install or an official vendor
+setup link with tool-specific steps. Manual setup follows the vendor's
+instructions for the host OS and architecture. Return to CLIHarbor and select
+**Check installation of \<tool\>**; if installation changed PATH, launch
+CLIHarbor again from a fresh terminal. CLIHarbor does not launch vendor
+installers, elevate privileges, or sign in on the user's behalf. Conjur is not
+supported on Linux, and its existing Windows-only automatic setup is separate.
 
 The **Create a custom CLI pack** guide on the same page is separate from the install catalog. It downloads a discovery-only pack YAML file with no runnable tasks and no backend writes. It does not import, install, or activate a CLI. After independent review, validate/lint locally and explicitly start CLIHarbor with `--pack-file`. See [Pack specification](PACK_SPEC.md) and [README authoring quickstart](../README.md#add-another-cli-without-changing-go-code).
 

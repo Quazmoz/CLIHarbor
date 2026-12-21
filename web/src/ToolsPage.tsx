@@ -10,6 +10,41 @@ import { ToolIcon } from './ToolIcon';
 const TERRAFORM_WINDOWS_USER_HOME = '%USERPROFILE%';
 const TERRAFORM_WINDOWS_USER_BIN = '%USERPROFILE%\\bin';
 
+const vendorSetup: Record<string, { url: string; instructions: string } | undefined> = {
+  'cyberark-conjur-v9/conjur': {
+    url: 'https://github.com/cyberark/conjur-cli-go/releases/tag/v9.3.1',
+    instructions: 'Choose the official Windows or macOS executable for your architecture. On Windows, name it conjur.exe; on macOS, name it conjur. Put it in an approved location on PATH. Configure and sign in separately.',
+  },
+  'cyberark-idira-pam/idsec': {
+    url: 'https://github.com/cyberark/idsec-cli-golang/releases/tag/v0.14.1',
+    instructions: 'Choose the release archive for your operating system and architecture. Extract the executable and make it discoverable as idsec, or use the original idsec-windows.exe name on Windows. Configure and sign in separately.',
+  },
+  'kubectl-cli/kubectl': {
+    url: 'https://kubernetes.io/docs/tasks/tools/',
+    instructions: 'Follow the Windows, macOS, or Linux instructions. Choose a kubectl version within one minor release of your cluster. Cluster access still requires your kubeconfig.',
+  },
+  'github-cli/gh': {
+    url: 'https://github.com/cli/cli#installation',
+    instructions: 'Choose the GitHub CLI instructions for your operating system. Install gh first; GitHub sign-in is separate.',
+  },
+  'docker-cli/docker': {
+    url: 'https://docs.docker.com/engine/install/',
+    instructions: 'Follow the Docker Engine instructions for your Linux distribution, or use organization-approved Docker Desktop on Windows or macOS. The Docker CLI can be detected before an engine is running; Docker tasks still need access to a working engine.',
+  },
+  'helm-cli/helm': {
+    url: 'https://helm.sh/docs/intro/install/',
+    instructions: 'Choose the Helm release for your operating system and architecture and follow the Helm install instructions. Cluster access still requires your kubeconfig.',
+  },
+  'aws-cli/aws': {
+    url: 'https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html',
+    instructions: 'Choose the AWS CLI v2 instructions for your operating system and architecture. The official installer may require administrator approval. AWS profile or SSO setup is separate.',
+  },
+  'vault-cli/vault': {
+    url: 'https://developer.hashicorp.com/vault/install',
+    instructions: 'Choose the Vault CLI package or archive for your operating system and architecture. You do not need to run a local Vault server to use the CLI with an existing server.',
+  },
+};
+
 interface ToolsPageProps {
   tools: ToolDiagnostic[];
   tasks: Task[];
@@ -54,7 +89,7 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
           <div className="catalog-paths" aria-label="Ways to add a CLI">
             <a href="#supported-cli-list">
               <strong>Install a supported CLI</strong>
-              <span>Choose a reviewed tool and install it for your user.</span>
+              <span>Install a verified download or follow official setup instructions.</span>
             </a>
             <a href="#pack-authoring-heading">
               <strong>Create a custom CLI pack</strong>
@@ -63,7 +98,7 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
           </div>
           <h3>Install a supported CLI</h3>
           <p>Choose a reviewed CLI. Where verified in-app installation is available, CLIHarbor can install it for your user. Other tools have guided manual setup.</p>
-          <p>Installation is for your user only. Sign-in and service configuration remain separate.</p>
+          <p>CLIHarbor-managed installs are for your user only. Vendor installers may require administrator approval. Sign-in and service configuration remain separate.</p>
           <label>Find a CLI<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search supported tools" /></label>
           <p role="status">{visible.length} supported {visible.length === 1 ? 'CLI' : 'CLIs'}</p>
         </div>
@@ -78,6 +113,8 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
               const view = describeToolReadiness(tool);
               const taskCount = tasks.filter((task) => task.packId === tool.packId && task.toolId === tool.toolId).length;
               const locationError = notice?.key === key && notice.failure?.field === 'installRoot' ? notice.failure : undefined;
+              const manualSetup = tool.status === 'missing' && tool.install === undefined;
+              const guide = manualSetup ? vendorSetup[key] : undefined;
               return (
                 <li key={key}>
                   <div className="tool-summary">
@@ -85,15 +122,8 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
                     <span className={'tool-status ' + (view.ready ? 'tool-status--ready' : 'tool-status--attention')}>{view.statusText}</span>
                   </div>
                   <p>{view.summary}</p>
-                  {tool.status === 'missing' && onRefresh && <div className="tool-install-actions">
-                    <button type="button" className="secondary-button" disabled={tasksLocked || installingKey !== null || refreshingKey !== null}
-                      aria-busy={refreshingKey === key} onClick={() => onRefresh(tool)}>
-                      {refreshingKey === key ? 'Checking installation…' : 'Check installation of ' + tool.toolId}
-                    </button>
-                    <small>Checks existing approved locations. PATH changes may still require a fresh terminal and relaunch.</small>
-                  </div>}
-                  <p className="tool-next-step"><strong>Next:</strong> {tool.packId === 'terraform-cli' && tool.status === 'missing' && !tool.install
-                    ? 'Follow the no-admin Windows setup below; editing PATH is optional.'
+                  <p className="tool-next-step"><strong>Next:</strong> {manualSetup && (guide || key === 'terraform-cli/terraform')
+                    ? 'Follow the official setup below, then check installation here.'
                     : view.nextStep}</p>
                   {tool.status === 'ready' && (
                     <div className="tool-install-actions">
@@ -124,14 +154,15 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
                       </div>
                     </div>
                   )}
-                  {tool.packId === 'terraform-cli' && tool.status === 'missing' && tool.install === undefined && (
-                    <div className="tool-install-controls" aria-label="Set up Terraform for your Windows account">
+                  {key === 'terraform-cli/terraform' && manualSetup && (
+                    <div className="tool-install-controls" aria-label="Set up Terraform">
+                      <a className="secondary-button vendor-setup-link" href="https://developer.hashicorp.com/terraform/install"
+                        target="_blank" rel="noopener noreferrer">Download Terraform from HashiCorp</a>
+                      <p>Choose an organization-approved version{tool.versionConstraint ? ` (${tool.versionConstraint})` : ''}. On macOS or Linux, follow HashiCorp's instructions and make Terraform available on PATH or in <code>~/bin</code>.</p>
                       <p><strong>Windows: no administrator or PATH changes needed.</strong> CLIHarbor checks your user-owned <code>bin</code> folder automatically when it starts.</p>
                       <ol className="terraform-setup-steps">
                         <li>
-                          <a className="secondary-button terraform-download-link" href="https://developer.hashicorp.com/terraform/install"
-                            target="_blank" rel="noopener noreferrer">Download Terraform from HashiCorp</a>
-                          <span>Get the Windows ZIP for your computer, using an organization-approved version{tool.versionConstraint ? ` (${tool.versionConstraint})` : ''}.</span>
+                          <span>Get the Windows ZIP for your computer from the download page.</span>
                         </li>
                         <li>
                           <span>Open File Explorer and go to your existing Windows user folder. Create a folder named <code>bin</code> there if needed.</span>
@@ -150,7 +181,7 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
                           <code>{`${TERRAFORM_WINDOWS_USER_BIN}\\terraform.exe`}</code>
                         </li>
                         <li>
-                          <span>Use Check installation of terraform above to discover and verify this copy. If you changed PATH, close CLIHarbor and relaunch it from a new terminal. Refreshing this page alone does not repeat discovery.</span>
+                          <span>Use Check installation of terraform below to discover and verify this copy. Refreshing this page alone does not repeat discovery.</span>
                         </li>
                       </ol>
                       <details className="technical-details">
@@ -162,7 +193,6 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
                           <li>Save the dialogs, open a <strong>new</strong> terminal, and relaunch CLIHarbor. Do this only if your organization's policies allow it.</li>
                         </ol>
                         <p>Alternatively, the CLIHarbor operator can start the backend with <code>--tool-path "terraform-cli/terraform=C:\path\to\terraform.exe"</code>. The browser cannot change which executable is trusted.</p>
-                        <p>On macOS or Linux, use an approved CLI installation in your existing PATH or user <code>~/bin</code> directory.</p>
                       </details>
                       <small>Manual official download only. In-app automatic Terraform installation is disabled until the executable's hash and size are independently qualified. CLIHarbor still verifies the discovered executable and version before enabling tasks.</small>
                     </div>
@@ -176,11 +206,25 @@ export function ToolsPage({ tools, tasks, catalog = false, installingKey, notice
                   {tool.packId === 'terraform-cli' && tool.status === 'invalid-override' && (
                     <p role="status">A configured backend <code>--tool-path</code> override takes precedence over automatic discovery. Correct or remove that override, then relaunch CLIHarbor. The browser cannot change it.</p>
                   )}
-                  {catalog && tool.packId !== 'terraform-cli' && tool.status === 'missing' && tool.install === undefined && (
-                    <p>{tool.toolId === 'docker'
-                      ? 'Install Docker through your approved setup, including a working Docker engine, then check installation above. PATH changes may require a relaunch.'
-                      : 'A verified download is not available for this platform. Use your approved installer, then check installation above. PATH changes may require a relaunch.'}</p>
+                  {guide && (
+                    <div className="tool-install-controls">
+                      <a className="secondary-button vendor-setup-link" href={guide.url} target="_blank" rel="noopener noreferrer">Official setup for {tool.packName}</a>
+                      {key === 'docker-cli/docker' && <a className="secondary-button vendor-setup-link" href="https://docs.docker.com/desktop/"
+                        target="_blank" rel="noopener noreferrer">Docker Desktop for Windows or macOS</a>}
+                      <p>{guide.instructions}</p>
+                      <small>Use an organization-approved installation{tool.versionConstraint ? ` that meets ${tool.versionConstraint}` : ''}.</small>
+                    </div>
                   )}
+                  {manualSetup && !guide && key !== 'terraform-cli/terraform' && (
+                    <p>Follow the installation instructions from the operator who approved this pack, then check installation here.</p>
+                  )}
+                  {tool.status === 'missing' && onRefresh && <div className="tool-install-actions">
+                    <button type="button" className="secondary-button" disabled={tasksLocked || installingKey !== null || refreshingKey !== null}
+                      aria-busy={refreshingKey === key} onClick={() => onRefresh(tool)}>
+                      {refreshingKey === key ? 'Checking installation…' : 'Check installation of ' + tool.toolId}
+                    </button>
+                    <small>Checks existing approved locations. PATH changes may still require a fresh terminal and relaunch.</small>
+                  </div>}
                   {notice?.key === key && (
                     <div className={'tool-install-result' + (notice.failure ? ' tool-install-result--error' : '')} role={notice.failure ? 'alert' : 'status'}>
                       <p>{notice.message}</p>

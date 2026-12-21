@@ -323,9 +323,11 @@ When the backend reports Terraform missing and no reviewed managed installer exi
 
 A found-but-incompatible Terraform installation is a different state: an existing PATH match takes precedence over the user-bin fallback, so another user-bin copy will not fix it. Invalid `--tool-path` overrides likewise require operator correction; the browser cannot select executables. Keep optional User PATH and backend override instructions inside an advanced disclosure. Do not claim automatic download, live rediscovery, administrator bypass or vendor-authentication readiness.
 
-## Managed CLI installation
+## Assisted CLI installation
 
 **Add a CLI** at `/tools` provides a searchable catalog of configured supported CLIs with readiness, pinned install versions, and **Open tasks**. Overview links to it. Diagnostics retains the same install controls. **Install <tool>** appears only for a missing tool with a trusted portable artifact for the current OS/architecture.
+
+For a missing built-in tool without a managed artifact, both pages link to official vendor setup, explain tool-specific prerequisites, and provide **Check installation**. Rechecking uses existing approved discovery rules; PATH changes may require a fresh terminal and relaunch. Vendor installation, elevation, and sign-in stay outside CLIHarbor. No install or recheck is offered when the pack reports an unsupported platform.
 
 The install card includes an optional **Install base directory** field. Blank means CLIHarbor's default current-user cache. A custom value must be an absolute path beneath the current user's home. The UI states that this is a current-user install and requires no administrator credentials. Successful installation qualifies the binary and populates Tasks and the tool catalog without a restart. Installation and vendor sign-in stay separate. See [supported CLI catalog](CLI_CATALOG.md).
 

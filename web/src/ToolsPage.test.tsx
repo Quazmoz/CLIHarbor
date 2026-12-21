@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { ToolStatus } from './api/tools';
+import type { ToolDiagnostic, ToolStatus } from './api/tools';
 import { ToolsPage } from './ToolsPage';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -80,4 +80,56 @@ test('invalid Terraform overrides require backend correction rather than browser
   expect(screen.getByText(/configured backend/)).toBeInTheDocument();
   expect(screen.getByText(/The browser cannot change it/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Copy user folder' })).not.toBeInTheDocument();
+});
+
+function renderSetup(packId: string, toolId: string, overrides: Partial<ToolDiagnostic> = {}, catalog = true) {
+  const tool: ToolDiagnostic = { packId, toolId, packName: toolId, packVersion: '1.0.0', status: 'missing', ...overrides };
+  const onRefresh = vi.fn();
+  render(<ToolsPage catalog={catalog} tasks={[]} tools={[tool]} installingKey={null}
+    installRoots={{}} notice={null} tasksLocked={false} onInstall={vi.fn()} onRefresh={onRefresh}
+    onInstallRoot={vi.fn()} onOpenTasks={vi.fn()} onOpenAuthentication={vi.fn()} />);
+  return { tool, onRefresh };
+}
+
+test.each([
+  ['cyberark-conjur-v9', 'conjur', 'https://github.com/cyberark/conjur-cli-go/releases/tag/v9.3.1'],
+  ['cyberark-idira-pam', 'idsec', 'https://github.com/cyberark/idsec-cli-golang/releases/tag/v0.14.1'],
+  ['kubectl-cli', 'kubectl', 'https://kubernetes.io/docs/tasks/tools/'],
+  ['github-cli', 'gh', 'https://github.com/cli/cli#installation'],
+  ['docker-cli', 'docker', 'https://docs.docker.com/engine/install/'],
+  ['helm-cli', 'helm', 'https://helm.sh/docs/intro/install/'],
+  ['aws-cli', 'aws', 'https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html'],
+  ['vault-cli', 'vault', 'https://developer.hashicorp.com/vault/install'],
+])('%s offers official manual setup and rechecks the exact tool', (packId, toolId, url) => {
+  const { tool, onRefresh } = renderSetup(packId, toolId);
+  const link = screen.getByRole('link', { name: `Official setup for ${toolId}` });
+  expect(link).toHaveAttribute('href', url);
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  fireEvent.click(screen.getByRole('button', { name: `Check installation of ${toolId}` }));
+  expect(onRefresh).toHaveBeenCalledWith(tool);
+});
+
+test('Docker Diagnostics links to Desktop separately from the Linux engine instructions', () => {
+  renderSetup('docker-cli', 'docker', {}, false);
+  expect(screen.getByRole('link', { name: 'Docker Desktop for Windows or macOS' }))
+    .toHaveAttribute('href', 'https://docs.docker.com/desktop/');
+  expect(screen.getByText(/still need access to a working engine/)).toBeInTheDocument();
+});
+
+test('a supported managed install takes precedence over manual guidance', () => {
+  renderSetup('cyberark-idira-pam', 'idsec', { install: { version: '0.14.1', customLocation: false } });
+  expect(screen.getByRole('button', { name: 'Install idsec' })).toBeEnabled();
+  expect(screen.queryByRole('link', { name: 'Official setup for idsec' })).not.toBeInTheDocument();
+});
+
+test('an unsupported platform does not offer an install or recheck', () => {
+  renderSetup('cyberark-conjur-v9', 'conjur', { status: 'unsupported-platform' });
+  expect(screen.queryByRole('link', { name: 'Official setup for conjur' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Check installation of conjur' })).not.toBeInTheDocument();
+});
+
+test('a custom pack sharing a built-in tool name receives no vendor link', () => {
+  renderSetup('custom', 'aws');
+  expect(screen.getByText(/instructions from the operator who approved this pack/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Official setup for aws' })).not.toBeInTheDocument();
 });
